@@ -10,12 +10,11 @@ This guide walks a deployer through bringing the app up on a clean Windows, macO
 
 After install you'll have a single command (`npm run start:prod`) that brings up the Node server (port 8080), the Python voice engine (port 9000), and the built frontend — all served from `http://localhost:8080`.
 
-> This page's OS-level screenshots (prerequisites, terminal install, configuration screen) are pending a re-capture from a clean install rather than a personal machine — tracked as a follow-up. The step-by-step commands below are accurate either way.
-
 ---
 
 ## Prerequisites
 
+![The Setup Wizard's Environment step, checking OS, GPU, and accelerator profile](images/installing-castwright/01-prerequisites.png)
 
 - **Node.js 20.19 or newer** (Vite 8 needs ≥20.19 / ≥22.12; the repo targets Node 24) — <https://nodejs.org>
 - **Python 3.12** (exactly — the sidecar bootstrap probes for 3.12 and refuses other versions)
@@ -55,6 +54,8 @@ and no system prerequisites — Pinokio provisions its own Python 3.12 + ffmpeg 
 3. Click **Start**, then **Open Web UI**. The first launch runs the in-app setup wizard
    (GPU detect + one-time Kokoro voice-model download) — identical to the native installers.
 
+![The Setup Wizard overview a Pinokio install lands on after first launch](images/installing-castwright/pinokio-setup-wizard.png)
+
 Update anytime via the **Update** menu (rebuilds from the newest published release).
 **Stop** cleanly tears down the server + voice engine; **Reset** rebuilds from scratch
 (your books and designed voices in the workspace are preserved).
@@ -90,6 +91,7 @@ copy server\.env.example server\.env
 npm run start:prod
 ```
 
+![The Setup Wizard's Models step, installing Kokoro and setting the analyzer key](images/installing-castwright/02-install-windows.png)
 
 Browser opens `http://localhost:8080`.
 
@@ -206,6 +208,7 @@ See [Troubleshooting](Troubleshooting) for the full symptom → fix table.
 The server reads `server/.env` (copied from `server/.env.example` in the install
 steps above). All knobs have safe defaults — set only what you need.
 
+![The Setup Wizard's Defaults step — voice engine, voice model, analysis model, and theme](images/installing-castwright/03-configuration.png)
 
 **Analyzer**
 
@@ -286,13 +289,19 @@ node server/tts-sidecar/scripts/install-qwen3.mjs
 
 Cross-platform Node ESM — same command on Windows / macOS / Linux. Idempotent (pip is a no-op when already satisfied; the model download is a no-op when the Hugging Face cache already has the snapshot). Fetches the Base (synth) + VoiceDesign models into `server/tts-sidecar/voices/qwen/hf`. Add `--skip-design` to skip the VoiceDesign model (saves ~1.7 GB on machines that won't host the cast-review design step); add `--cpu` to force CPU-only torch on a box without a CUDA GPU.
 
-**Optional — FlashAttention-2 wheel (Windows-only).** SDPA is the default attention impl and benchmarked at parity with FA2 on TTS-decode-bound workloads, so skipping FA2 costs nothing measurable. To install the wheel anyway (e.g. for a benchmark):
+**Optional — FlashAttention-2.** SDPA is the default attention impl and benchmarked at parity with FA2 on TTS-decode-bound workloads, so skipping FA2 costs nothing measurable. To opt in anyway (e.g. for a benchmark):
 
 ```sh
 node server/tts-sidecar/scripts/install-qwen3.mjs --flash-attn
 ```
 
-The pinned prebuilt wheel is `cp311 + torch-2.6 + cu124`-only, so the script **auto-skips on the current Python 3.12 (cp312) stack** (and on macOS / Linux) — a wheel that can't load doesn't get installed, and Qwen runs on SDPA. When a compatible wheel is installed, activate it via `QWEN_ATTN_IMPL=flash_attention_2` in `server/.env`.
+The installer checks any platform first: if `flash_attn` is already importable in the sidecar venv, it skips straight to telling you how to activate it — no reinstall attempt. Otherwise the path depends on your OS:
+
+- **Windows** installs a prebuilt wheel, but that specific wheel's own build tag is `cp311 + torch-2.6 + cu124` — it can't load on the sidecar's actual **cp312 + torch 2.11 + cu128** stack, so the script **auto-skips** and Qwen runs on SDPA instead. A native wheel for the real stack is tracked separately (side-22, #1001).
+- **Linux** attempts an unpinned `pip install flash-attn --no-build-isolation` build when the standalone NVIDIA CUDA Toolkit (`nvcc`) is on `PATH`; without the toolkit it skips cleanly rather than starting a doomed compile.
+- **macOS** always skips — no FA2 path there.
+
+When a compatible build is present (however it got there), activate it via `QWEN_ATTN_IMPL=flash_attention_2` in `server/.env`.
 
 **Switch a book to Qwen3.** Start the app and go to **Account → Defaults for new books → Voice engine** → "Local (free)" → **Voice model** → pick the Qwen3 entry. Save. For an existing book opened under Kokoro / Coqui, use the cast view's "Rebaseline the series" modal to design Qwen voices for the principal cast before regenerating.
 
