@@ -172,7 +172,7 @@ Open Models (Admin → Model Manager) to see what is installed. The Kokoro voice
 
 ### What languages does Castwright perform?
 
-English, Russian, Spanish, French and German today, all with the same full-cast craft — the manuscript is read in its own language, every character gets a voice that speaks it, and the cast's tone and descriptions stay written in the book's own tongue. Drop in a manuscript and Castwright detects its language the moment you import it, showing you what it found — before you commit — on the Confirm details screen. A language it can't perform yet falls back to English rather than guessing. More languages are on the way.
+English, Russian, Spanish, French, German and — new in v1.14.0 — Chinese and Japanese today (seven in all), all with the same full-cast craft — the manuscript is read in its own language, every character gets a voice that speaks it, and the cast's tone and descriptions stay written in the book's own tongue. Drop in a manuscript and Castwright detects its language the moment you import it, showing you what it found — before you commit — on the Confirm details screen. A language it can't perform yet falls back to English rather than guessing. More languages are on the way.
 
 See [Multi-language Support](Multi-language-Support) for the detection walkthrough.
 
