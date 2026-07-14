@@ -172,7 +172,7 @@ Open Models (Admin → Model Manager) to see what is installed. The Kokoro voice
 
 ### What languages does Castwright perform?
 
-English, Russian, Spanish, French, German and — new in v1.14.0 — Chinese and Japanese today (seven in all), all with the same full-cast craft — the manuscript is read in its own language, every character gets a voice that speaks it, and the cast's tone and descriptions stay written in the book's own tongue. Drop in a manuscript and Castwright detects its language the moment you import it, showing you what it found — before you commit — on the Confirm details screen. A language it can't perform yet falls back to English rather than guessing. More languages are on the way.
+English, Russian, Spanish, French and German today, all with the same full-cast craft — the manuscript is read in its own language, every character gets a voice that speaks it, and the cast's tone and descriptions stay written in the book's own tongue. Drop in a manuscript and Castwright detects its language the moment you import it, showing you what it found — before you commit — on the Confirm details screen. A language it can't perform yet falls back to English rather than guessing. More languages are on the way.
 
 See [Multi-language Support](Multi-language-Support) for the detection walkthrough.
 
@@ -183,19 +183,6 @@ For a non-English book, the voice picker hides voices that don't speak the book'
 ### My narrator (or an "unknown" background voice) shows as already Generated on a book I've never rendered
 
 Fixed as of v1.11.0 — update if you're still seeing this. The narrator and the small shared "unknown male/female" voice every book uses for one-line extras could, on a brand-new book, quietly borrow a status, hidden-language flag, or even a sample recording from an unrelated book's narrator, because the two happened to start from the same generic name behind the scenes. Every book's narrator and background voices now keep entirely to themselves — nothing to do on your end beyond updating.
-
-### A line or chapter rendered near-silent, or oddly short for the text
-
-Fixed by the output-degeneracy guard landing in v1.14.0 — under GPU-memory
-pressure, Qwen's Base model could occasionally "succeed" at synthesis while
-actually emitting almost no audio (a handful of speech tokens, then an
-immediate stop) rather than erroring. The guard now catches that signature
-after every render, drops and reloads the model, and retries once
-automatically before you'd ever notice; if it's still degenerate after the
-retry, it fails the chapter loudly (the same recovery path as ["GPU error
-(auto-recovering)"](#gpu-error-auto-recovering)) instead of shipping broken
-audio. On a build older than v1.14.0, restart the voice engine to clear a
-stuck process if you hear this.
 
 ### What does "Higher quality" mean, and should I turn it on?
 
@@ -281,24 +268,3 @@ The analysis-model menu lists the models you've already installed into Ollama �
 ### I chose a model on my machine, but the analysis ran on Gemini
 
 When your analyzer engine is set to Local and Ollama can't be reached, Castwright falls back to Gemini — if you've added a Gemini API key — so a stalled daemon doesn't stall your book. The on-machine models still show in the menu while Ollama is down, which is why a "Local" choice can land on Gemini. Want it to stop and tell you instead? Start Ollama before you analyse, or set the analyzer engine to Gemini outright.
-
-### Most dialogue is read by the narrator voice, with only a few lines per character
-
-This is analyzer under-attribution, not a bug in your cast or manuscript —
-the analyzer ran fine but played it safe and left most dialogue with the
-narrator instead of the speaking character. The right fix depends on the
-book's language:
-
-- **Chinese or Japanese:** switch the local analyzer to a bigger Qwen model, e.g. `ollama pull qwen3.5:9b` then set it as the Analysis model (Admin → Model Manager) or `OLLAMA_MODEL` in `server/.env`. The small/lite default under-attributes CJK dialogue noticeably.
-- **German:** fixed in v1.14.0 (see [#1599](https://github.com/dudarenok-maker/Castwright/pull/1599)) — update if you're on an older build. Earlier builds routed almost all German dialogue to the narrator because of a quote-glyph pairing bug.
-- **English, Spanish, French, Russian:** attribution is generally solid on the default model. If you're still seeing heavy narrator-dumping, try Retry on the chapter, or a stronger analyzer model.
-
-### Analysis fails at "cast detection" (Phase 0), immediately
-
-**What you saw:** Analysis fails right at the start, before any characters are found, regardless of manuscript.
-
-**Why:** A small number of analyzer models are incompatible with Castwright's
-Phase-0 cast-detection call and fail it outright — `gemini-3.1-flash` (the
-non-lite model) is the known case.
-
-**What to do:** Switch the analyzer model — `gemini-3.1-flash-lite` (cloud) or any local Ollama model both work. Set it in Advanced Settings → Analyzer models & endpoints, or `GEMINI_MODEL` / `OLLAMA_MODEL` in `server/.env`, then retry.

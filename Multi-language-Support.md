@@ -1,11 +1,6 @@
 # Multi-language Support
 
-Castwright isn't an English-only tool that happens to tolerate other languages — it performs **seven languages today, with the same full-cast craft as English: English, Russian, Spanish, French, German, and — new in v1.14.0 — Chinese and Japanese**. The manuscript is read in its own language, every character gets a voice that speaks it, and the cast's tone and descriptions stay written in the book's own tongue rather than flattened into something English-shaped.
-
-Chinese and Japanese arrived in v1.14.0. For the best dialogue attribution on a CJK book, point the analyzer at a local Qwen model — see [Analysis & the Analyzer](Analysis-and-the-Analyzer) for the recommendation and setup.
-
-<!-- TODO: screenshots + a per-language sample walkthrough for Chinese/Japanese are a later polish pass; the text list above is the source of truth in the meantime. -->
-
+Castwright isn't an English-only tool that happens to tolerate other languages — it performs **five languages today, with the same full-cast craft as English: English, Russian, Spanish, French, and German**. The manuscript is read in its own language, every character gets a voice that speaks it, and the cast's tone and descriptions stay written in the book's own tongue rather than flattened into something English-shaped.
 
 Language is auto-detected from the manuscript the moment you import it, and shown on the Confirm details screen before you commit to anything — a language Castwright can't perform yet falls back to English rather than guessing and getting it wrong silently.
 

@@ -32,25 +32,4 @@ path (pulling an Ollama model vs. adding a Gemini API key).
 
 A cloud analyzer also unlocks a **pipelined two-model split** on the Analysing screen itself — one model races ahead detecting characters (Phase 0) while a second, more careful model trails behind verifying attribution (Phase 1), gated by a warm-up lag so the second model always has a roster to work against before it starts. Configure each phase independently, or leave both on "(use server default)" for the ordinary single-model path.
 
-## Model choice affects attribution quality — and it varies by language
-
-Not every analyzer model reads every language equally well. A few things worth knowing before you pick one in Advanced Settings (or `server/.env`):
-
-- **`gemini-3.1-flash` (the non-lite model) doesn't work with the analyzer today** — it fails outright at Phase 0 (cast detection), before attribution even starts. Stick to `gemini-3.1-flash-lite`, a `gemma-*` model, or a local Ollama model.
-- **English, Spanish, French, and Russian** all attribute well on the default lite model — roughly 46–55% of sentences land on a named speaker rather than the narrator, which is the expected shape for prose that's mostly narration with dialogue woven through.
-- **German** attributes correctly as of v1.14.0. It previously under-attributed badly — most dialogue fell to the narrator — because German's `„…"` quotes use a closing glyph that other languages use as an *opening* one, and the pairing was ambiguous; that's now fixed (see [#1599](https://github.com/dudarenok-maker/Castwright/pull/1599)).
-- **Chinese and Japanese** (supported as of v1.14.0 — see [Multi-language Support](Multi-language-Support)) attribute well with a bigger local model. On the Coalfall test book, a local `qwen3.5:9b` (`ollama pull qwen3.5:9b`) reached ~62% speaker recall / ~72% dialogue coverage at 100% precision; the general-purpose lite default landed around 54% and was unstable — occasionally collapsing almost entirely to the narrator on a chapter. For a CJK book, use a 9B-class Qwen analyzer rather than the small/lite default (see the next section).
-
-## For local analysis, prefer a Qwen model
-
-If you run the analyzer locally, a **Qwen model — e.g. `qwen3.5:9b` via Ollama** (Alibaba's own model) — is the recommended choice. It's a strong general-purpose local analyzer, and for **Chinese or Japanese it's essentially required**: the small/lite defaults under-attribute CJK dialogue (see the metrics above) and can wedge the attribution-drift retry gate on a CJK book, where it retries fruitlessly instead of settling. A 9B-class Qwen model avoids both.
-
-**How to set it:**
-
-1. **Pull it once:** `ollama pull qwen3.5:9b` (a larger download and heavier on VRAM than the ~4B default — budget accordingly).
-2. **Pick it in the analyzer picker.** Any tag you've pulled with Ollama appears automatically under **Local Ollama (on-device)** in the model picker — select `qwen3.5:9b` there for the run. The same choice is saved as your **Analysis model** default under **Admin → Model Manager**.
-3. **Or go fully local via `server/.env`** — set `ANALYZER=local` and `OLLAMA_MODEL=qwen3.5:9b`, then restart. This is the most robust setup for a no-cloud machine.
-
-Whichever route you use, the rule is the same: **a model id containing a colon** (like `qwen3.5:9b`) routes to your local Ollama daemon; **a model id without a colon** (like `gemma-4-31b-it`) is treated as a Gemini/Gemma cloud model. The optional two-model split above (**Phase 0 model — cast detection** and **Phase 1 model — attribution**, in the same Model Manager settings) accepts the same model ids, so you can point both phases at `qwen3.5:9b` for a fully-local CJK run.
-
 Next: [Reviewing Low-Confidence Speaker Tags](Reviewing-Low-Confidence-Speaker-Tags).
