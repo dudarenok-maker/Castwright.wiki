@@ -39,11 +39,10 @@ for reinstalling the package.
   <img alt="Model Manager — Coqui XTTS v2 row, installed" src="images/voice-engines/coqui-row.png">
 </picture>
 
-Coqui's render path for Chinese and Japanese (`zh-cn` / `ja`) is validated, needing
-the CJK phonemizer packages (`pypinyin`, `cutlet`, `unidic-lite`) the Coqui
-installer already bundles — no extra step. Chinese/Japanese aren't a
-selectable book language yet (see [Multi-language Support](Multi-language-Support)),
-so this is groundwork for that release rather than something you can pick today.
+Coqui renders Chinese and Japanese (`zh-cn` / `ja`) — both supported book
+languages as of v1.14.0 (see [Multi-language Support](Multi-language-Support)).
+The CJK phonemizer packages (`pypinyin`, `cutlet`, `unidic-lite`) come bundled
+with the Coqui installer, so there's no extra step beyond installing Coqui.
 
 ## Qwen (default generation engine)
 
@@ -63,9 +62,12 @@ so size-based integrity pinning doesn't apply the way it does for Kokoro),
 </picture>
 
 Qwen's own Chinese/Japanese synthesis is native (no phonemizer add-on needed)
-and is validated the same way as Coqui's — each language works from its own
-designed voice, same as any other non-English cast. See the Coqui note above
-for where that stands release-wise.
+— each language performs from its own designed voice, same as any other
+non-English cast. Two notes for CJK books today: the bundled Chinese/Japanese
+demo books ship with placeholder sample voices that are still being backfilled
+with proper designed voices and covers ([#1600](https://github.com/dudarenok-maker/Castwright/issues/1600)),
+and CJK dialogue attribution is best with a local Qwen analyzer (see
+[Analysis & the Analyzer](Analysis-and-the-Analyzer)).
 
 ## Gemini
 

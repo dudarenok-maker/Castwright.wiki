@@ -289,8 +289,8 @@ the analyzer ran fine but played it safe and left most dialogue with the
 narrator instead of the speaking character. The right fix depends on the
 book's language:
 
-- **Chinese or Japanese** (still in final validation — see [Multi-language Support](Multi-language-Support)): switch the local analyzer to a bigger Qwen model, e.g. `ollama pull qwen3.5:9b` then set it as the Ollama model in Advanced Settings. The small/lite default under-attributes CJK dialogue noticeably.
-- **German:** this is a known, model-independent issue — see [issue #1598](https://github.com/dudarenok-maker/Castwright/issues/1598). Switching models won't fix it; there's nothing to change on your end yet.
+- **Chinese or Japanese:** switch the local analyzer to a bigger Qwen model, e.g. `ollama pull qwen3.5:9b` then set it as the Analysis model (Admin → Model Manager) or `OLLAMA_MODEL` in `server/.env`. The small/lite default under-attributes CJK dialogue noticeably.
+- **German:** fixed in v1.14.0 (see [#1599](https://github.com/dudarenok-maker/Castwright/pull/1599)) — update if you're on an older build. Earlier builds routed almost all German dialogue to the narrator because of a quote-glyph pairing bug.
 - **English, Spanish, French, Russian:** attribution is generally solid on the default model. If you're still seeing heavy narrator-dumping, try Retry on the chapter, or a stronger analyzer model.
 
 ### Analysis fails at "cast detection" (Phase 0), immediately
