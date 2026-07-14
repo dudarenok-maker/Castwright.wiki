@@ -41,4 +41,16 @@ Not every analyzer model reads every language equally well. A few things worth k
 - **German currently under-attributes** — only about 12–17% of sentences get a speaker, regardless of which model you point at it (a stronger local model doesn't fix it). This is a known pipeline issue, not a model-choice problem — see [issue #1598](https://github.com/dudarenok-maker/Castwright/issues/1598) for the root cause (a German-specific quote-glyph pairing ambiguity) and its status.
 - **Chinese and Japanese** (still in final validation ahead of general release — see [Multi-language Support](Multi-language-Support) and [fs-59 tracking issue #1004](https://github.com/dudarenok-maker/Castwright/issues/1004)) need a bigger local model to attribute well. On the Coalfall test book, a local `qwen3.5:9b` (`ollama pull qwen3.5:9b`) reached ~62% speaker recall / ~72% dialogue coverage at 100% precision; the general-purpose lite default landed around 54% and was unstable — occasionally collapsing almost entirely to the narrator on a chapter. If you're testing a CJK manuscript ahead of general release, switch the local Ollama model to a 9B-class Qwen model rather than the small/lite default.
 
+## For local analysis, prefer a Qwen model
+
+If you run the analyzer locally, a **Qwen model — e.g. `qwen3.5:9b` via Ollama** (Alibaba's own model) — is the recommended choice. It's a strong general-purpose local analyzer, and for **Chinese or Japanese it's essentially required**: the small/lite defaults under-attribute CJK dialogue (see the metrics above) and can wedge the attribution-drift retry gate on a CJK book, where it retries fruitlessly instead of settling. A 9B-class Qwen model avoids both.
+
+**How to set it:**
+
+1. **Pull it once:** `ollama pull qwen3.5:9b` (a larger download and heavier on VRAM than the ~4B default — budget accordingly).
+2. **Pick it in the analyzer picker.** Any tag you've pulled with Ollama appears automatically under **Local Ollama (on-device)** in the model picker — select `qwen3.5:9b` there for the run. The same choice is saved as your **Analysis model** default under **Admin → Model Manager**.
+3. **Or go fully local via `server/.env`** — set `ANALYZER=local` and `OLLAMA_MODEL=qwen3.5:9b`, then restart. This is the most robust setup for a no-cloud machine.
+
+Whichever route you use, the rule is the same: **a model id containing a colon** (like `qwen3.5:9b`) routes to your local Ollama daemon; **a model id without a colon** (like `gemma-4-31b-it`) is treated as a Gemini/Gemma cloud model. The optional two-model split above (**Phase 0 model — cast detection** and **Phase 1 model — attribution**, in the same Model Manager settings) accepts the same model ids, so you can point both phases at `qwen3.5:9b` for a fully-local CJK run.
+
 Next: [Reviewing Low-Confidence Speaker Tags](Reviewing-Low-Confidence-Speaker-Tags).
