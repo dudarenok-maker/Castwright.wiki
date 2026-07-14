@@ -39,6 +39,12 @@ for reinstalling the package.
   <img alt="Model Manager — Coqui XTTS v2 row, installed" src="images/voice-engines/coqui-row.png">
 </picture>
 
+Coqui's render path for Chinese and Japanese (`zh-cn` / `ja`) is validated, needing
+the CJK phonemizer packages (`pypinyin`, `cutlet`, `unidic-lite`) the Coqui
+installer already bundles — no extra step. Chinese/Japanese aren't a
+selectable book language yet (see [Multi-language Support](Multi-language-Support)),
+so this is groundwork for that release rather than something you can pick today.
+
 ## Qwen (default generation engine)
 
 Qwen is the flagship per-character engine — the one the cast's designed
@@ -55,6 +61,11 @@ so size-based integrity pinning doesn't apply the way it does for Kokoro),
   <source media="(prefers-color-scheme: light)" srcset="images/voice-engines/qwen-row.png">
   <img alt="Model Manager — Qwen3-TTS Base (0.6B) row, installed" src="images/voice-engines/qwen-row.png">
 </picture>
+
+Qwen's own Chinese/Japanese synthesis is native (no phonemizer add-on needed)
+and is validated the same way as Coqui's — each language works from its own
+designed voice, same as any other non-English cast. See the Coqui note above
+for where that stands release-wise.
 
 ## Gemini
 

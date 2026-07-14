@@ -32,4 +32,13 @@ path (pulling an Ollama model vs. adding a Gemini API key).
 
 A cloud analyzer also unlocks a **pipelined two-model split** on the Analysing screen itself — one model races ahead detecting characters (Phase 0) while a second, more careful model trails behind verifying attribution (Phase 1), gated by a warm-up lag so the second model always has a roster to work against before it starts. Configure each phase independently, or leave both on "(use server default)" for the ordinary single-model path.
 
+## Model choice affects attribution quality — and it varies by language
+
+Not every analyzer model reads every language equally well. A few things worth knowing before you pick one in Advanced Settings (or `server/.env`):
+
+- **`gemini-3.1-flash` (the non-lite model) doesn't work with the analyzer today** — it fails outright at Phase 0 (cast detection), before attribution even starts. Stick to `gemini-3.1-flash-lite`, a `gemma-*` model, or a local Ollama model.
+- **English, Spanish, French, and Russian** all attribute well on the default lite model — roughly 46–55% of sentences land on a named speaker rather than the narrator, which is the expected shape for prose that's mostly narration with dialogue woven through.
+- **German currently under-attributes** — only about 12–17% of sentences get a speaker, regardless of which model you point at it (a stronger local model doesn't fix it). This is a known pipeline issue, not a model-choice problem — see [issue #1598](https://github.com/dudarenok-maker/Castwright/issues/1598) for the root cause (a German-specific quote-glyph pairing ambiguity) and its status.
+- **Chinese and Japanese** (still in final validation ahead of general release — see [Multi-language Support](Multi-language-Support) and [fs-59 tracking issue #1004](https://github.com/dudarenok-maker/Castwright/issues/1004)) need a bigger local model to attribute well. On the Coalfall test book, a local `qwen3.5:9b` (`ollama pull qwen3.5:9b`) reached ~62% speaker recall / ~72% dialogue coverage at 100% precision; the general-purpose lite default landed around 54% and was unstable — occasionally collapsing almost entirely to the narrator on a chapter. If you're testing a CJK manuscript ahead of general release, switch the local Ollama model to a 9B-class Qwen model rather than the small/lite default.
+
 Next: [Reviewing Low-Confidence Speaker Tags](Reviewing-Low-Confidence-Speaker-Tags).
