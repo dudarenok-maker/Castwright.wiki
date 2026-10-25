@@ -10,8 +10,8 @@ The knobs are grouped into a collapsible, side-nav-indexed accordion:
 LLM sampling parameters, analyzer chunking & truncation, analyzer prompts &
 skills, analyzer models & endpoints, voice engine & device, voice batching &
 throughput, per-sentence QA gates, audio loudness targets, GPU arbitration &
-memory, Gemini rate limits, LAN access & device tokens, and dialogue-structure
-attribution — 105 knobs across 12 groups in total. High-risk groups (marked
+memory, analyzer rate limits, LAN access & device tokens, and dialogue-structure
+attribution — 115 knobs across 12 groups in total. High-risk groups (marked
 with a small warning glyph) start collapsed; the rest start open.
 
 - **Reset all** (top-right) and a per-section **Reset section** button
@@ -62,9 +62,19 @@ is disabled.
 | Ollama temperature | Sampling temperature for the first analysis attempt | 0.2 | 0–2, step 0.1 | live | medium |
 | Ollama retry temperature | Temp used on invalid-JSON retries | 0.6 | 0–2, step 0.1 | live | medium |
 | Ollama num_predict | Output-token cap for Ollama; -1 = predict until context fills | -1 | integer, min -1 | live | medium |
-| Gemini max output tokens | Per-request output-token cap for Gemini | 8192 | 256–32768 | live | medium |
-| Ollama num_ctx | Context-window size sent on every /api/chat call | 32768 | integer, min 0 | live | medium |
+| Ollama structured output | "schema" sends the stage's JSON schema as Ollama `format`; "json" asks only for syntactically valid JSON; "off" sends no format. Every reply is still validated and retried once. | schema | schema, json, off | live | medium |
+| Gemini max output tokens | Per-request output-token cap for Gemini | 0 | 0–1048576 | live | medium |
+| Gemini temperature | Sampling temperature for cloud Gemini/Gemma analysis | 0.2 | 0–2, step 0.1 | live | medium |
+| Gemini structured output | "json" sets responseMimeType only; "schema" also sends the stage schema as responseJsonSchema (reduced to Gemini's supported keywords); "off" sends neither. | json | schema, json, off | live | medium |
+| Gemini max input tokens per request | Per-request INPUT-token cap for cloud analyzer passes; body chunks are sized to this | 12000 | 1000–1000000 | live | medium |
+| Gemini thinking idle timeout (ms) | Silence allowed before a Gemini answer starts: the wait for the first chunk, and each gap between thought summaries. 0 = automatic: 2 min for thinking models, else the 45 s idle window | 0 | integer, 0–290000 | live | medium |
+| Gemini request ceiling (ms) | Absolute time limit for one Gemini analysis request attempt | 1800000 | integer, 60000–14400000 | live | medium |
+| Ollama num_ctx | Context-window size sent on every /api/chat call; feeds the local (context-family) chunk-budget formulas below, Gemini ignores it | 32768 | integer, min 0 | live | medium |
 | Ollama num_gpu | GPU layers for Ollama (999 = all) | 999 | integer, min 0 | live | medium |
+| Ollama analyzer concurrency (K) | Max analyzer /api/chat calls in flight at once; also set Ollama-side OLLAMA_NUM_PARALLEL >= K | 2 | integer, min 1 | live | high |
+| Ollama warm timeout (ms) | How long to wait for a cold Ollama model to load into VRAM before reporting unreachable | 120000 | integer, min 1000 | live | low |
+| Analyzer eval-rate telemetry | Record per-pass Ollama decode speed (tok/s) to a JSONL log shown in the Admin analyzer-throughput panel | `true` | boolean | live | low |
+| GPU-split detection probe | Enable on-demand nvidia-smi probes to detect whether the analyzer's Ollama model is split across GPUs; cached for 60s. Turn off to skip the diagnostic overhead if not needed. | `true` | boolean | live | low |
 
 ## 2. Analyzer chunking & truncation guards
 
@@ -76,8 +86,11 @@ is disabled.
 
 | Knob | What it does | Default | Range | Apply | Risk |
 |---|---|---|---|---|---|
-| Stage-2 chunk char budget | Max chars per stage-2 attribution chunk before pre-emptive split | 9000 | integer | live | medium |
-| Stage-1 chunk char budget | Max chars per stage-1 cast-detection chunk before split | 24000 | integer | live | medium |
+| Stage-2 chunk char budget | Max chars per stage-2 attribution chunk before pre-emptive split; ceiling for both families — local derives max(1000, min(fraction × num_ctx × ~2 chars/token, this)), Gemini derives min(this, token-cap-derived body) | 9000 | integer | live | medium |
+| Stage-2 local input fraction | Fraction of local num_ctx reserved for stage-2 INPUT; lower for a verbose local model whose output overflows the window; local (context-family) engines only, Gemini ignores it. OpenAI-compatible endpoints use it too: Stage 2 chunks are at most this fraction × the endpoint's Context size × 2 chars/token, capped by the pass ceiling, and an endpoint's Max input tokens per request (or its TPM limit, whichever is smaller) lowers that further. Both endpoint fields are edited in Model Manager → Analyzer endpoints. | 0.3 | 0.1–0.9, step 0.05 | live | medium |
+| Stage-1 chunk char budget | Max chars per stage-1 cast-detection chunk before split; local derives the effective budget from num_ctx, Gemini ignores it and sizes instead from the max-input-tokens-per-request knob | 24000 | integer | live | medium |
+| Stage-1 local input fraction | Fraction of local num_ctx reserved for stage-1 INPUT; lower for a verbose local model that overflows the window; local (context-family) engines only, Gemini ignores it. OpenAI-compatible endpoints use it too: Stage 1 chunks are at most this fraction × the endpoint's Context size × 2 chars/token, capped by the pass ceiling, and an endpoint's Max input tokens per request (or its TPM limit, whichever is smaller) lowers that further. Both endpoint fields are edited in Model Manager → Analyzer endpoints. | 0.7 | 0.1–0.9, step 0.05 | live | medium |
+| Gemini output-heavy chunk chars | Per-chunk INPUT char budget for the output-heavy Gemini passes (script review, emotion, instruct annotation); local (context-family) engines ignore it and use the stage-1 cast-detection budget instead | 32000 | integer, min 2000 | live | medium |
 | Coverage min ratio | Attributed/source word-ratio floor → treated as truncated | 0.6 | 0–1, step 0.05 | live | medium |
 | Coverage max ratio | Ratio ceiling → treated as a repeat-loop | 1.6 | 1–5, step 0.1 | live | medium |
 | Ending tail words | Trailing source words required present for "ending found" | 8 | integer | live | medium |
@@ -113,25 +126,24 @@ your own on-disk copy; nothing here changes until you explicitly edit.
   <img alt="Analyzer models & endpoints" src="images/advanced-settings/04-analyzer-models-endpoints.png">
 </picture>
 
-> **Not the same knob as [Model Manager](Model-Manager)'s "Analyzer
-> engine."** This one is the server/env-level config knob (defaults to
-> `local` — see `server/.env.example`); Model Manager's is your per-account
-> preference (defaults to `gemini`), which takes precedence when set. Same
-> English label, two different controls.
+Setting up an OpenAI-compatible server, and how the analyzer fallback and chunk size work: [OpenAI-Compatible Analyzer Endpoints](OpenAI-Compatible-Analyzer-Endpoints).
+
+> Your analyzer engine choice lives in **[Model Manager](Model-Manager)** and is saved per account.
 
 | Knob | What it does | Default | Range | Apply | Risk |
 |---|---|---|---|---|---|
-| Analyzer engine | "local" routes through Ollama (auto-falls back to Gemini when Ollama is unreachable and a key is set); "gemini" always goes direct | `local` | local / gemini | live | medium |
 | Ollama URL | Base URL of the local Ollama daemon | `http://localhost:11434` | string | live | medium |
 | Ollama model | Model tag for the /api/chat fallback | `qwen3.5:4b` | string | live | medium |
-| Gemini analyzer model | Model used directly or as Ollama-unreachable fallback | `gemini-3.5-flash-lite` | string | live | medium |
+| Gemini analyzer model | Model used directly, or as the fallback when Analyzer fallback is gemini | `gemini-3.5-flash-lite` | string | live | medium |
+| Analyzer fallback | Where analysis goes, one hop, when Ollama or an OpenAI-compatible endpoint is unreachable: `off`, `local` (the Ollama model a local run uses, shown beside it), `gemini` (needs a Gemini API key) or an endpoint model. A local primary never falls back to `local`. A reply that breaks off or a proxy 502 is retried, never a fallback. Saving a missing endpoint or a keyless `gemini` is refused. An install that turned the old "Cloud fallback" switch off reads as `off` until this is set — see "Fallback" on [OpenAI-Compatible Analyzer Endpoints](OpenAI-Compatible-Analyzer-Endpoints) | `gemini` | off / local / gemini / endpoint model | live | medium |
 | Voice-style model | Model used to design each cast member's voice persona | `gemini-3.1-flash-lite` | string | live | medium |
-| Persona generation engine | gemini (default, locked quality) vs local persona design | `gemini` | local / gemini | live | medium |
+| Persona generation engine | gemini (default, locked quality), local persona design, or an OpenAI-compatible endpoint model. Saving an endpoint model whose endpoint is not configured is refused. | `gemini` | local / gemini / endpoint model | live | medium |
 | Persona local model | Ollama tag when persona engine=local; blank inherits analyzer model | (blank) | string | live | low |
 | Phase-0 model override | Drives cast detection with a distinct model | (blank) | string | live | medium |
 | Phase-1 model override | Drives sentence attribution with a distinct model | (blank) | string | live | medium |
 | Phase-1 minimum lag (chapters) | Min completed Phase-0 chapters before Phase-1 dispatch starts; 0 releases lag | 10 | integer, min 0 | live | medium |
 | Analyzer keep-alive | How long Ollama holds the resident analyzer model warm | `5m` | string (Ollama keep_alive syntax) | live | medium |
+| Expected analyzer GPU | Informational only — declares the GPU you've pinned Ollama to via the OS-level steps, so a detected split that contradicts it is called out by name in Advanced Configuration | (blank) | string | live | low |
 
 ## 5. Voice engine & device
 
@@ -162,6 +174,8 @@ sidecar — not instant, but your books/cast/voices are untouched.
 | Preload Qwen at startup | Eager-load Qwen Base at boot (~1.2GB VRAM) | `false` | boolean | restart · sidecar | high |
 | Preload Qwen 1.7B-Base at startup | Eager-load 1.7B-Base for anchored emotion variants (~3.4GB) | `false` | boolean | restart · sidecar | high |
 | Qwen degeneracy guard | Catches near-silent Qwen renders and reloads/retries instead of shipping them — leave on unless isolating a false-positive | `true` | boolean | restart · sidecar | medium |
+| Coqui degeneracy guard | Catches near-silent Coqui/XTTS renders and retries with a fresh sample instead of shipping them — leave on unless isolating a false-positive (#2026) | `true` | boolean | restart · sidecar | medium |
+| Pin Coqui import order at startup | Eagerly imports Coqui's TTS.api at boot so a prior ECAPA speaker-embed can't leave Coqui unloadable until a restart (#1944) | `true` | boolean | restart · sidecar | medium |
 
 **Qwen codec device** ships off by default, so it changes nothing on its
 own — leave it on `cpu` and every book renders exactly as it does today.
@@ -181,8 +195,16 @@ the bad render. Turning it off removes that protection — only do so to isolate
 a suspected false-positive on unusual text, and switch it back on afterwards.
 See [Troubleshooting](Troubleshooting#a-line-came-out-silent-or-nearly-empty-qwen-degeneracy-guard).
 
-A read-only **Analyzer (Ollama) device** row appears at the end of this
-group when the local analyzer is active — Ollama's device isn't
+**Coqui degeneracy guard** is the same idea, on the XTTS path (#2026): it
+catches a Coqui render that comes back implausibly short for a substantial
+line and retries once with a fresh sample — XTTS's decoder has no fixed
+seed, so a bad render is usually just an unlucky draw, not a broken model,
+and a resample alone clears it. On by default; turn it off only to isolate a
+suspected false-positive on unusual text, and switch it back on afterwards.
+See [Troubleshooting](Troubleshooting#a-coqui-line-came-out-silent-or-nearly-empty-coqui-degeneracy-guard).
+
+A read-only **Analyzer (Ollama) device** row appears in the "Analyzer models & endpoints"
+group (section 4, above) when the local analyzer is active — Ollama's device isn't
 app-pinnable, so it just reports what the daemon is currently doing.
 
 ## 6. Voice batching & throughput
@@ -210,9 +232,10 @@ app-pinnable, so it just reports what the daemon is currently doing.
   <img alt="Per-sentence QA gates" src="images/advanced-settings/07-per-sentence-qa-gates.png">
 </picture>
 
-Group risk is **low** overall, but 3 knobs in this group are individually
-**medium** risk (Voice-QA device, Content-QA device, Auto-fix voice
-mismatches) — the table's risk column shows each correctly.
+Group risk is **low** overall, but 5 knobs in this group are individually
+**medium** risk (Voice-QA device, Content-QA device, Content-QA model,
+Content-QA compute type, Auto-fix voice mismatches) —
+the table's risk column shows each correctly.
 
 | Knob | What it does | Default | Range | Apply | Risk |
 |---|---|---|---|---|---|
@@ -227,11 +250,15 @@ mismatches) — the table's risk column shows each correctly.
 | ASR max re-records | Re-record budget for ASR drift; 0 = flag only | 2 | integer | live | low |
 | ASR sample rate | Transcribe 1-in-N sentences | 1 | integer | live | low |
 | ASR max WER | Word-error-rate threshold for drift | 0.4 | 0–1, step 0.05 | live | low |
-| ASR max WER (Spanish) | Spanish-specific WER cap | 0.4 | 0–1, step 0.05 | live | low |
-| ASR max WER (Russian) | Russian-specific WER cap | 0.4 | 0–1, step 0.05 | live | low |
+| ASR max WER (Spanish) | Spanish-specific WER cap | 0.45 | 0–1, step 0.05 | live | low |
+| ASR max WER (Russian) | Russian-specific WER cap | 0.45 | 0–1, step 0.05 | live | low |
+| ASR max WER (French) | French-specific WER cap | 0.45 | 0–1, step 0.05 | live | low |
+| ASR max WER (German) | German-specific WER cap | 0.45 | 0–1, step 0.05 | live | low |
 | Render-integrity QA (voice match) | ECAPA speaker-embed match check per rendered line | `false` | boolean | live | low |
 | Voice-QA device | cpu (0 VRAM) vs cuda for the ECAPA embed | `cpu` | string | restart · sidecar | **medium** |
 | Content-QA (Whisper) device | cpu vs cuda for Whisper | `cpu` | string | restart · sidecar | **medium** |
+| Content-QA (Whisper) model | faster-whisper model size/name; cap at `base` on an 8 GB card | `base` | string | restart · sidecar | **medium** |
+| Content-QA (Whisper) compute type | CTranslate2 compute type; `sidecar-default` leaves it to the sidecar's own device-dependent fallback — `auto` is CT2's own distinct value | `sidecar-default` | enum | restart · sidecar | **medium** |
 | Auto-fix voice mismatches | Re-render+replace severe voice mismatches | `false` | boolean | live | **medium** |
 | ASR max deletion run | Longest deletion run → truncation/drop drift | 4 | integer | live | low |
 | ASR min chars | Sentences shorter than this aren't scored | 12 | integer | live | low |
@@ -241,6 +268,7 @@ mismatches) — the table's risk column shows each correctly.
 | ASR max compression ratio | Whisper compression_ratio above = loop/hallucination | 2.4 | 1–10, step 0.1 | live | low |
 | ASR min avg log-prob | Below this, transcript untrustworthy | -1.0 | -5–0, step 0.1 | live | low |
 | ASR max no-speech prob | Above this, transcript untrustworthy | 0.6 | 0–1, step 0.05 | live | low |
+| ASR catastrophic WER override | An untrustworthy transcript's WER at/above this (always ≥ max WER) + a real-collapse shape check → drift instead of inconclusive | 0.85 | 0–2, step 0.05 | live | low |
 
 ## 8. Audio loudness targets
 
@@ -274,6 +302,7 @@ mismatches) — the table's risk column shows each correctly.
 | Qwen 1.7B-Base idle TTL (s) | Idle secs before freeing resident 1.7B-Base (~3.4GB) | 120 | integer, min 0 | restart · sidecar | high |
 | ASR (Whisper) idle TTL (s) | Idle secs before freeing Whisper model | 120 | integer, min 0 | restart · sidecar | high |
 | Speaker-embed (ECAPA) idle TTL (s) | Idle secs before freeing ECAPA model | 120 | integer, min 0 | restart · sidecar | high |
+| Coqui (XTTS) idle TTL (s) | Idle secs before a VRAM-starved op may reclaim resident XTTS (~3GB); no watchdog | 30 | integer, min 0 | restart · sidecar | high |
 | Disable torch MKLDNN | Curb variable-shape CPU host-RAM leak; no-op on CUDA | `false` | boolean | restart · sidecar | high |
 | Soft recycle threshold (MB committed RAM) | Clean chapter-boundary recycle trigger; 0 disables | 0 | integer, min 0 | restart · sidecar | high |
 | Hard restart threshold (MB committed RAM) | Sidecar self-exits at this RAM; 0 = auto (70% of total) | 0 | integer, min 0 | restart · sidecar | high |
@@ -308,19 +337,15 @@ RAM/VRAM recycle-and-restart thresholds. See
 [Troubleshooting](Troubleshooting#gpu-capacity--vram-placement) if an op
 won't place on a card it should fit, or the eGPU drops off the bus.
 
-## 10. Gemini rate limits
+## 10. Analyzer rate limits
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/advanced-settings/10-gemini-rate-limits-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="images/advanced-settings/10-gemini-rate-limits.png">
-  <img alt="Gemini rate limits" src="images/advanced-settings/10-gemini-rate-limits.png">
+  <img alt="Analyzer rate limits" src="images/advanced-settings/10-gemini-rate-limits.png">
 </picture>
 
-| Knob | What it does | Default | Range | Apply | Risk |
-|---|---|---|---|---|---|
-| Gemma 4 31B RPM | Requests-per-minute cap | 30 | integer, min 1 | restart · app | low |
-| Gemma 4 31B TPM | Input-tokens-per-minute cap; 0 = unlimited sentinel | 16000 | integer, min 0 | restart · app | low |
-| Gemma 4 31B RPD | Requests-per-day cap | 14400 | integer, min 1 | restart · app | low |
+Per-model request, token and daily caps for Gemini models and OpenAI-compatible endpoint models, edited in the per-model table in this section. GEMINI_{RPM,TPM,RPD}_<slug> environment variables still win for Gemini models. Saved gemma overrides from earlier versions are migrated into the table.
 
 ## 11. LAN access & device tokens
 
@@ -332,7 +357,7 @@ won't place on a card it should fit, or the eGPU drops off the bus.
 
 | Knob | What it does | Default | Range | Apply | Risk |
 |---|---|---|---|---|---|
-| Device authorization lifetime (days) | How long a browser/device authorization stays valid before re-pairing | 30 | integer, min 1 | live | low |
+| Device authorization lifetime (days) | How long a newly authorized browser or device stays valid — changing this does not extend authorizations that already exist | 365 | integer, min 1, max 400 | live | low |
 
 ## 12. Dialogue-structure attribution
 

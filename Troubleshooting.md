@@ -38,7 +38,7 @@ If a chapter (often **chapter 1**) fails the instant analysis starts with `Gemin
 Two ways around it:
 
 - **Stay on the cloud, switch model.** Set `GEMINI_MODEL=gemma-4-31b-it` in `server/.env` and restart — the `gemma-*` family isn't subject to the recitation filter. Trade-off: gemma is weaker and can grind on very long chapters.
-- **Go fully local (most robust for copyrighted manuscripts).** Set `ANALYZER=local` in `server/.env`, run Ollama with `ollama pull qwen3.5:4b`, and restart. Local models apply no content filter at all. See [Installing Castwright](Installing-Castwright).
+- **Go fully local (most robust for copyrighted manuscripts).** Switch to Local Ollama in Admin → Model Manager, run Ollama with `ollama pull qwen3.5:4b`. Local models apply no content filter at all. See [Installing Castwright](Installing-Castwright).
 
 After editing `server/.env`, click **Try again** in the app — it resumes from the first uncached chapter.
 
@@ -70,7 +70,7 @@ When a render goes wrong, Castwright names the failure instead of shrugging. Eve
 
 **What to do:** Unload any models you are not generating with (the analyzer Ollama, or a second voice engine) from the model pills, then retry. On an 8 GB card keep only one heavy voice engine loaded.
 
-**If you've turned on "Qwen codec device" (Advanced Settings → Voice engine & device):** this opt-in setting moves part of Qwen's decode work onto the GPU for a speed boost, but it noticeably raises Qwen's own VRAM footprint. On-box testing on an 8 GB card (RTX 4070 Laptop) at a real production batch size (32) measured the dedicated VRAM peak rising from ~5.2 GB (codec off) to ~7.9 GB (codec on) — even after lowering "Qwen codec chunk size" from its default (300) to 100 — with the excess spilling into Windows' much slower shared-memory GPU fallback and then poisoning the CUDA context (every request 503s until the sidecar auto-restarts). This is a real capacity limit on 8 GB cards at larger batch sizes, not a bug: if you see this, turn "Qwen codec device" back to its default (off), or try a smaller batch size before re-enabling it. See [issue #1374](https://github.com/dudarenok-maker/Castwright/issues/1374) and the [follow-up on VRAM accounting](https://github.com/dudarenok-maker/Castwright/issues/1396).
+**If you've turned on "Qwen codec device" (Advanced Settings → Device & offload options):** this opt-in setting moves part of Qwen's decode work onto the GPU for a speed boost, but it noticeably raises Qwen's own VRAM footprint. On-box testing on an 8 GB card (RTX 4070 Laptop) at a real production batch size (32) measured the dedicated VRAM peak rising from ~5.2 GB (codec off) to ~7.9 GB (codec on) — even after lowering "Qwen codec chunk size" from its default (300) to 100 — with the excess spilling into Windows' much slower shared-memory GPU fallback and then poisoning the CUDA context (every request 503s until the sidecar auto-restarts). This is a real capacity limit on 8 GB cards at larger batch sizes, not a bug: if you see this, turn "Qwen codec device" back to its default (off), or try a smaller batch size before re-enabling it. See [issue #1374](https://github.com/dudarenok-maker/Castwright/issues/1374) and the [follow-up on VRAM accounting](https://github.com/dudarenok-maker/Castwright/issues/1396).
 
 ### Computer ran out of memory
 
@@ -94,15 +94,15 @@ When a render goes wrong, Castwright names the failure instead of shrugging. Eve
 
 **What you saw:** The analyzer could not be reached or stopped responding — the local Ollama daemon is down, or the analyzer service returned a server error.
 
-**What to do:** Check that Ollama is running (ollama serve), or switch the analyzer in server/.env (ANALYZER=gemini with a GEMINI_API_KEY). Then retry the chapter or resume the run.
+**What to do:** Check that Ollama is running (ollama serve), or switch the analyzer to Gemini in Admin → Model Manager with a GEMINI_API_KEY. Then retry the chapter or resume the run.
 
-When GEMINI_API_KEY is set, an unreachable Ollama silently retries against Gemini, so this error usually means no fallback was configured — or both engines failed.
+When GEMINI_API_KEY is set and Cloud fallback is on, an unreachable Ollama retries against Gemini, so this error usually means no fallback was configured (check Cloud fallback in Admin → Model Manager), or both engines failed.
 
 ### Gemini blocked the chapter (copyright filter)
 
 **What you saw:** Gemini blocked this chapter — its recitation filter refused the source text. The gemini-* models reject text they recognise as copyrighted, and a published book's opening chapter is the classic trigger.
 
-**What to do:** Switch the analyzer to a gemma-* model (set GEMINI_MODEL=gemma-4-31b-it in server/.env — the gemma family is not subject to the recitation filter) or to the local Ollama analyzer (ANALYZER=local). Restart, then click Retry.
+**What to do:** Switch the analyzer to a gemma-* model (set GEMINI_MODEL=gemma-4-31b-it in server/.env — the gemma family is not subject to the recitation filter) or to Local Ollama in Admin → Model Manager, then click Retry.
 
 The block is deterministic — retrying the same model on the same text fails identically, so it is not a transient error. gemma-* runs on a separate API bucket without recitation filtering; any local Ollama model (e.g. qwen3.5:4b) avoids the filter entirely and is the most robust choice for copyrighted manuscripts.
 
@@ -124,11 +124,11 @@ The block is deterministic — retrying the same model on the same text fails id
 
 **What to do:** Click Retry on this chapter to re-run attribution. Already-attributed lines are kept; a retry usually fills the gaps.
 
-### Gemini API key problem
+### API key or access problem
 
-**What you saw:** Gemini TTS authentication failed — check GEMINI_API_KEY.
+**What you saw:** Authentication failed — an API key or access setting is missing, wrong or expired.
 
-**What to do:** Verify GEMINI_API_KEY in server/.env is set and valid, restart the server, then retry.
+**What to do:** Check the API key or access setting of the service that failed, then retry: the Gemini API key (Settings, or GEMINI_API_KEY in server/.env, which takes precedence; restart the server after changing it), the Ollama server's access settings, or the endpoint's API key.
 
 ### Voice catalog out of sync
 
@@ -270,6 +270,26 @@ turn it off is to isolate a suspected false-positive on unusual text, and you
 should turn it straight back on afterwards. The detection thresholds
 themselves are fixed and not adjustable.
 
+### A Coqui line came out silent or nearly empty (Coqui degeneracy guard)
+
+Same idea as the Qwen guard above, on the XTTS path (#2026). XTTS's decoder
+has no fixed seed, so it can very occasionally emit an implausibly short,
+near-empty render for a substantial line — a bad stochastic draw rather than
+a broken model. Castwright watches for this: whenever a substantial line
+renders implausibly short, it retries once with a fresh sample, and if the
+retry is still degenerate it fails the request loudly rather than shipping
+the bad audio — there's no model reload or engine recycle here, since
+nothing about the resident model needs fixing, only the sample. This guard
+is **on by default** and needs no action — a stray short line usually just
+re-renders correctly on Retry. It lives in **Advanced Settings → Voice
+engine & device → "Coqui degeneracy guard"** (a sidecar restart applies a
+change); the only reason to turn it off is to isolate a suspected
+false-positive on unusual text, and you should turn it straight back on
+afterwards. The detection thresholds themselves are fixed and not
+adjustable. Note this guard catches only an implausibly SHORT render — a
+rare full language-collapse (fluent audio in the wrong language) isn't
+duration-anomalous and isn't caught by this guard.
+
 ### Generation is much slower than usual
 
 The usual culprit is a crowded GPU. Check it isn't sharing the card with something heavy (games, a second model), and keep only one heavy voice engine loaded — unload the analyzer Ollama or a second engine from the model pills. Rendering on the Higher-quality (1.7B) tier is also simply slower by design — that is expected, not a fault. Castwright now watches for a voice engine that has gone quiet without crashing and restarts it on its own, so a stalled render usually recovers by itself; if it doesn't pick back up within a minute or two, restart the voice engine yourself from its pill. The Admin view's Resource trends panel shows the per-chapter speed history.
@@ -284,7 +304,7 @@ In Advanced Configuration each voice engine has its own device pin, listed by th
 
 ### Can I design voices without a Gemini API key?
 
-Yes — voice design's description-writing step follows the same analyzer engine you've already chosen (Local or Gemini, in Advanced settings). Set the analyzer to Local and Castwright drafts each character's voice from a model running entirely on your machine, so a fully offline setup, or one with no cloud key, can still design a full cast from scratch. Gemini stays the default for the richest descriptions; Local is the road for a no-key or offline setup.
+Yes — voice design's description-writing step has its own engine, **Persona generation engine** in Advanced settings. Set it to Local and Castwright drafts each character's voice from a model running entirely on your machine, so a fully offline setup, or one with no cloud key, can still design a full cast from scratch. Gemini is its default for the richest descriptions; Local is the road for a no-key or offline setup. If you've connected an OpenAI-compatible server for analysis, one of its models is a third option: it uses the same limits as analysis, a model whose server isn't set up is refused when you save it and again when the design runs, and Castwright never quietly switches to Gemini in its place.
 
 ### Why is my character gasping, sighing, or laughing when the book doesn't say so?
 
@@ -319,16 +339,17 @@ As of v1.13.0, a production start (`npm run start:prod` / native installer / Pin
 - **Same network:** phone and desktop must be on the same LAN. Pair via the QR at the LAN-IP address (`https://<lan-ip>:8443`).
 - **Want the friendly `https://castwright.local` name** (and the `:443` forwarder so you can drop the port)? Run `npm run start:lan` — those extras are opt-in and not part of the bare default.
 
-### The app loads at castwright.local but the library won't — "Missing or invalid LAN access token"
+### The app loads at castwright.local but the library won't — "This browser is no longer authorized"
 
-**What you saw:** `https://castwright.local` (or the raw LAN IP, with or without `:8443`) loads the app shell fine, but the library panel shows "Couldn't load your library — Library scan failed (401): Missing or invalid LAN access token."
+**What you saw:** `https://castwright.local` (or the raw LAN IP, with or without `:8443`) loads the app shell fine, but the library panel shows "Couldn't load your library — This browser is no longer authorized for Castwright on your network," followed by a pointer to the fix, without a page reload. As of v1.15.0 that pointer comes from the server itself and names the port this install **actually bound**, so the whole line reads "This browser is no longer authorized for Castwright on your network. Missing or invalid LAN access token. Start pairing from `https://localhost:<port>` or `https://castwright.local` on the computer running Castwright." (Before v1.15.0 the panel showed only the raw server text, `Library scan failed (401): Missing or invalid LAN access token.`, with no way out.)
 
-**Why:** LAN access is guarded by a `LAN_AUTH_TOKEN`, so every non-loopback request is required to pair first — this applies to the friendly `castwright.local`/`castwright.dev.local` hostnames and any raw LAN IP exactly the same as a phone or tablet, **even when you're typing that address into a browser on the desktop machine itself.** As of v1.13.0 that token is **auto-generated on first boot** whenever LAN is on (which is the production default), so this pairing requirement is expected, not a sign you misconfigured anything. Only `https://localhost:8443` is exempt (it's recognised as loopback and skips pairing).
+**Why:** LAN access is guarded by a `LAN_AUTH_TOKEN`, so every non-loopback request is required to pair first — this applies to the friendly `castwright.local`/`castwright.dev.local` hostnames and any raw LAN IP exactly the same as a phone or tablet, **even when you're typing that address into a browser on the desktop machine itself.** As of v1.13.0 that token is **auto-generated on first boot** whenever LAN is on (which is the production default), so this pairing requirement is expected, not a sign you misconfigured anything. Only `https://localhost:8443` is exempt (it's recognised as loopback and skips pairing). Since v1.15.0, an authorization also lasts up to a year rather than a month by default, so this dead end should come up far less often — see below for the click that gets you back in when it does.
 
 **What to do:**
 
 - **Fastest, same machine only:** open `https://localhost:8443/#/` instead — no pairing needed, same server and data.
-- **To authorize an actual phone/tablet:** from a tab that's already loopback-authorized (`localhost`), go to **Admin → LAN access**, name the device, and click **Authorize a device** — this shows a pairing QR. Scan it with that device's camera and it authorizes itself. For testing from a different desktop browser tab on the same machine, the LAN Access card also displays a one-click link — "Open pairing link on castwright.local" — right next to the QR whenever the friendly hostname is confirmed reachable; clicking it opens a new tab and skips straight to the "Authorize this browser?" confirmation without needing a camera. This link only appears once the server confirms the mDNS responder and the `:443` forwarder are both up and working (falling back to QR-only if they're not yet reachable, such as under `dev:lan` where this link is unavailable). `localhost` remains the quickest same-machine option and doesn't require any of this setup.
+- **Fix it from `localhost` in one click:** from a tab that's already loopback-authorized, go to **Admin → LAN access** and click **Authorize this browser**. No device name, no QR, no camera — it re-links *this computer's* `castwright.local` browser directly and drops you back on the library, authorized. This is the click the 401 panel's own pointer text is describing. It only works when the server can confirm `castwright.local` is actually reachable (the mDNS responder and the `:443` forwarder both up — the same prerequisite the pairing-link button below already needed); if it isn't, the button explains that and falls back to the QR flow instead of failing silently.
+- **To authorize an actual phone/tablet:** from that same loopback tab, name the device and click **Authorize a device** — this shows a pairing QR. Scan it with that device's camera and it authorizes itself. For testing from a different desktop browser tab on the same machine, the LAN Access card also displays a one-click link — "Open pairing link on castwright.local" — right next to the QR whenever the friendly hostname is confirmed reachable; clicking it opens a new tab and skips straight to the "Authorize this browser?" confirmation without needing a camera. This link only appears once the server confirms the mDNS responder and the `:443` forwarder are both up and working (falling back to QR-only if they're not yet reachable, such as under `dev:lan` where this link is unavailable). `localhost` remains the quickest same-machine option and doesn't require any of this setup.
 - **Don't need LAN access at all?** Set `LAN_HTTPS=0` in `server/.env` and restart — the server drops back to plain `http://localhost:8080` on the local machine only, with no token and no pairing. (Removing just the auto-generated `LAN_AUTH_TOKEN` won't help — with LAN on, the server mints a fresh one on the next boot. Since v1.13.0 the guard is **on by default in production**, not opt-in; see [Mobile, Tablet & Companion App](Mobile-Tablet-and-Companion-App) for the full LAN-access flow.)
 
 ### Where are my books and audio on disk?
@@ -349,4 +370,4 @@ The analysis-model menu lists the models you've already installed into Ollama �
 
 ### I chose a model on my machine, but the analysis ran on Gemini
 
-When your analyzer engine is set to Local and Ollama can't be reached, Castwright falls back to Gemini — if you've added a Gemini API key — so a stalled daemon doesn't stall your book. The on-machine models still show in the menu while Ollama is down, which is why a "Local" choice can land on Gemini. Want it to stop and tell you instead? Start Ollama before you analyse, or set the analyzer engine to Gemini outright.
+When your analyzer engine is set to Local and Ollama can't be reached, Castwright falls back to Gemini — if you've added a Gemini API key and Cloud fallback is on — so a stalled daemon doesn't stall your book. The on-machine models still show in the menu while Ollama is down, which is why a "Local" choice can land on Gemini. Want it to stop and tell you instead? Start Ollama before you analyse, turn off Cloud fallback in analyzer settings, or set the analyzer engine to Gemini outright.
